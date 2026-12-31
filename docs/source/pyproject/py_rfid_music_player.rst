@@ -100,11 +100,11 @@ Vous pouvez également les acheter séparément via les liens ci-dessous.
 
 **Code**
 
-#. Ouvrez le fichier ``6.5_rfid_write.py`` sous le chemin ``kepler-kit-main/micropython``, puis cliquez sur "Run Current Script" ou appuyez simplement sur F5 pour l'exécuter.
+#. Ouvrez le fichier ``7.8_rfid_write.py`` sous le chemin ``kepler-kit-main/micropython``, puis cliquez sur "Run Current Script" ou appuyez simplement sur F5 pour l'exécuter.
 
    .. note::
 
-    Ici, vous devez utiliser les bibliothèques dans le dossier ``mfrc522``, veuillez vérifier si elles ont été téléchargées sur Pico, pour un tutoriel détaillé référez-vous à :ref:`add_libraries_py`.
+    Ici, vous devez utiliser la bibliothèque ``mfrc522.py``, veuillez vérifier si elle a été téléchargée sur Pico, pour un tutoriel détaillé référez-vous à :ref:`add_libraries_py`.
 
 #. Après l'exécution, tapez ``EEFGGFEDCCDEEDD EEFGGFEDCCDEDCC`` dans le shell, puis rapprochez la carte (ou la clé) du module MFRC522 pour enregistrer la partition de "L'Hymne à la Joie".
 
