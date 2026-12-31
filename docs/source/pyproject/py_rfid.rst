@@ -84,67 +84,234 @@ Die Komponenten können auch separat über die untenstehenden Links erworben wer
 
 **Code**
 
-Bitte verwenden Sie die Bibliotheken im Ordner ``mfrc522``. Stellen Sie sicher, dass diese auf dem Pico W hochgeladen wurden. Eine detaillierte Anleitung finden Sie unter :ref:`add_libraries_py`.
+Bitte verwenden Sie die Bibliothek ``mfrc522.py``. Stellen Sie sicher, dass diese auf dem Pico W hochgeladen wurde. Eine detaillierte Anleitung finden Sie unter :ref:`add_libraries_py`.
 
 Die Hauptfunktion ist zweigeteilt:
 
-* ``6.5_rfid_write.py``: Dient dem Beschreiben der Karte (oder des Schlüssels).
-* ``6.5_rfid_read.py``: Dient dem Auslesen der Karte (oder des Schlüssels).
+* ``6.5_rfid_write.py``: Dient dem Schreiben persönlicher Daten (Nachname und Vorname) auf die Karte (oder den Schlüssel).
+* ``6.5_rfid_read.py``: Dient dem Auslesen der auf der Karte (oder dem Schlüssel) gespeicherten persönlichen Daten.
 
 Öffnen Sie die Datei ``6.5_rfid_write.py`` im Pfad ``kepler-kit-main/micropython`` oder kopieren Sie diesen Code in Thonny und klicken Sie dann auf "Aktuelles Skript ausführen" oder drücken Sie einfach F5.
 
-Nach dem Ausführen können Sie eine Nachricht im Shell-Fenster eingeben und die Karte (oder den Schlüssel) in die Nähe des MFRC522-Moduls halten, um die Nachricht darauf zu schreiben.
+Nach dem Ausführen halten Sie die Karte (oder den Schlüssel) in die Nähe des MFRC522-Moduls; UID und PICC-Typ der Karte werden ausgegeben. Geben Sie dann den Nachnamen und den Vornamen in der Shell ein. Der Nachname wird in die Blöcke 1 und 2 und der Vorname in Block 4 geschrieben; anschließend werden die Blöcke zurückgelesen und zur Kontrolle ausgegeben.
 
 .. code-block:: python
 
-    from mfrc522 import SimpleMFRC522
+    # Write personal data to a MIFARE card (MFRC522, MicroPython)
+    # Ported from the Arduino example rfid_write_personal_data.ino (MFRC522 library)
+    # Data layout:
+    #   block 1 and 2 = Family name (32 bytes, padded with spaces)
+    #   block 4       = First name  (16 bytes, padded with spaces)
+    # Wiring (SPI0): SDA(CS)=GP17  SCK=GP18  MOSI=GP19  MISO=GP16  RST=GP9
+    #                3.3V -> 3V3 (pin 36)  GND -> GND
+    #
+    # Run the script and type the names in the Thonny Shell (ASCII only), then
+    # press Enter. Blocks 1/2/4 are read back and printed after writing.
+    import time
+    from machine import Pin, SPI
+    from mfrc522 import MFRC522
 
-    reader = SimpleMFRC522(spi_id=0,sck=18,miso=16,mosi=19,cs=17,rst=9)
-    
-    def write():
-        to_write = input("Please enter the message: ")
-        print("Writing...Please place the card...")
-        id, text = reader.write(to_write)
-        print("ID: %s\nText: %s" % (id,text))
+    spi = SPI(0, baudrate=1000000, polarity=0, phase=0,
+              sck=Pin(18), mosi=Pin(19), miso=Pin(16))
+    mfrc522 = MFRC522(spi, Pin(17, Pin.OUT, value=1), Pin(9, Pin.OUT, value=1))
+    mfrc522.PCD_Init()
+    print("Write personal data on a MIFARE PICC ")
+    print("Version:", hex(mfrc522.PCD_GetVersion()))
 
-    write()
+    key = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+
+
+    def wait_card():
+        while True:
+            if mfrc522.PICC_IsNewCardPresent():
+                if mfrc522.PICC_ReadCardSerial():
+                    return True
+            # A card that was halted by the previous operation ignores REQA;
+            # use WUPA to wake it up again.
+            st, atqa = mfrc522.PICC_WakeupA()
+            if st == mfrc522.STATUS_OK:
+                if mfrc522.PICC_ReadCardSerial():
+                    return True
+            time.sleep_ms(50)
+
+
+    def write_block(block, data):
+        status = mfrc522.PCD_Authenticate(
+            mfrc522.PICC_CMD_MF_AUTH_KEY_A, block, key, mfrc522.uid)
+        if status != mfrc522.STATUS_OK:
+            print("PCD_Authenticate() failed:", mfrc522.GetStatusCodeName(status))
+            return False
+        status = mfrc522.MIFARE_Write(block, data)
+        if status != mfrc522.STATUS_OK:
+            print("MIFARE_Write() failed:", mfrc522.GetStatusCodeName(status))
+            return False
+        print("MIFARE_Write() success: block", block)
+        return True
+
+
+    def read_block(block):
+        status = mfrc522.PCD_Authenticate(
+            mfrc522.PICC_CMD_MF_AUTH_KEY_A, block, key, mfrc522.uid)
+        if status != mfrc522.STATUS_OK:
+            print("PCD_Authenticate() failed:", mfrc522.GetStatusCodeName(status))
+            return None
+        status, data = mfrc522.MIFARE_Read(block)
+        if status != mfrc522.STATUS_OK:
+            print("MIFARE_Read() failed:", mfrc522.GetStatusCodeName(status))
+            return None
+        return bytes(data[:16])
+
+
+    def ask_text(prompt):
+        while True:
+            text = input(prompt)
+            if "#" in text:
+                text = text.split("#", 1)[0]
+            try:
+                data = text.encode("ascii")
+                break
+            except Exception:
+                print("Only ASCII letters/digits/spaces are allowed, please retry")
+        return text, data
+
+
+    print("Waiting for card... (place the card on the antenna)")
+    while True:
+        wait_card()
+        print("Card UID:", mfrc522.uid.to_string(),
+              " PICC type:", mfrc522.PICC_GetTypeName(mfrc522.PICC_GetType(mfrc522.uid.sak)))
+
+        family, family_bytes = ask_text("Type Family name, ending with #")
+        family_bytes = family_bytes[:32]
+        family_bytes += b" " * (32 - len(family_bytes))
+        ok = write_block(1, family_bytes[0:16])
+        if ok:
+            ok = write_block(2, family_bytes[16:32])
+
+        if ok:
+            first, first_bytes = ask_text("Type First name, ending with #")
+            first_bytes = first_bytes[:16]
+            first_bytes += b" " * (16 - len(first_bytes))
+            write_block(4, first_bytes)
+
+        print()
+        print("--- read back ---")
+        for blk in (1, 2, 4):
+            data = read_block(blk)
+            if data is not None:
+                print("block %d: %r" % (blk, data))
+        print("--- done, waiting for next card ---")
+        mfrc522.PICC_HaltA()
+        mfrc522.PCD_StopCrypto1()
 
 Öffnen Sie die Datei ``6.5_rfid_read.py`` im Pfad ``kepler-kit-main/micropython`` oder kopieren Sie diesen Code in Thonny und klicken Sie dann auf "Aktuelles Skript ausführen" oder drücken Sie einfach F5, um es auszuführen.
 
-Nach dem Ausführen können Sie die auf der Karte (oder dem Schlüssel) gespeicherte Nachricht auslesen.
+Nach dem Ausführen halten Sie die Karte (oder den Schlüssel) in die Nähe des MFRC522-Moduls; die Kartendetails und die gespeicherten Namen werden ausgegeben.
 
 .. code-block:: python
 
-    from mfrc522 import SimpleMFRC522
+    # Read personal data from a MIFARE card (MFRC522, MicroPython)
+    # Ported from the Arduino example rfid_read_personal_data.ino (MFRC522 library)
+    # Data layout (same as 6.5_rfid_write.py):
+    #   block 4        = First name  (padded with spaces to 16 bytes)
+    #   blocks 1 and 2 = Family name (32 bytes, padded with spaces)
+    # Wiring (SPI0): SDA(CS)=GP17  SCK=GP18  MOSI=GP19  MISO=GP16  RST=GP9
+    #                3.3V -> 3V3 (pin 36)  GND -> GND
+    import time
+    from machine import Pin, SPI
+    from mfrc522 import MFRC522
 
-    reader = SimpleMFRC522(spi_id=0,sck=18,miso=16,mosi=19,cs=17,rst=9)
-    
-    def read():
-        print("Reading...Please place the card...")
-        id, text = reader.read()
-        print("ID: %s\nText: %s" % (id,text))
+    spi = SPI(0, baudrate=1000000, polarity=0, phase=0,
+              sck=Pin(18), mosi=Pin(19), miso=Pin(16))
+    mfrc522 = MFRC522(spi, Pin(17, Pin.OUT, value=1), Pin(9, Pin.OUT, value=1))
+    mfrc522.PCD_Init()
+    print("Read personal data on a MIFARE PICC:")
 
-    read()
+    key = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+
+    while True:
+        if not mfrc522.PICC_IsNewCardPresent():
+            time.sleep_ms(20)
+            continue
+        if not mfrc522.PICC_ReadCardSerial():
+            time.sleep_ms(20)
+            continue
+
+        print("**Card Detected:**")
+        mfrc522.PICC_DumpDetailsToSerial(mfrc522.uid)
+
+        # ---- First name: block 4 ----
+        status = mfrc522.PCD_Authenticate(mfrc522.PICC_CMD_MF_AUTH_KEY_A, 4, key, mfrc522.uid)
+        if status != mfrc522.STATUS_OK:
+            print("Authentication failed:", mfrc522.GetStatusCodeName(status))
+            continue
+        status, buffer1 = mfrc522.MIFARE_Read(4)
+        if status != mfrc522.STATUS_OK:
+            print("Reading failed:", mfrc522.GetStatusCodeName(status))
+            continue
+        name = ""
+        for i in range(16):
+            if buffer1[i] != 32:
+                name += chr(buffer1[i])
+        print("Name: " + name)
+
+        # ---- Family name: blocks 1 and 2 ----
+        status = mfrc522.PCD_Authenticate(mfrc522.PICC_CMD_MF_AUTH_KEY_A, 1, key, mfrc522.uid)
+        if status != mfrc522.STATUS_OK:
+            print("Authentication failed:", mfrc522.GetStatusCodeName(status))
+            continue
+        status, buffer2 = mfrc522.MIFARE_Read(1)
+        if status != mfrc522.STATUS_OK:
+            print("Reading failed:", mfrc522.GetStatusCodeName(status))
+            continue
+        status, buffer3 = mfrc522.MIFARE_Read(2)
+        if status != mfrc522.STATUS_OK:
+            print("Reading failed:", mfrc522.GetStatusCodeName(status))
+            continue
+        last_name = ""
+        for i in range(16):
+            last_name += chr(buffer2[i])
+        for i in range(16):
+            last_name += chr(buffer3[i])
+        print("Last name: " + last_name.strip())
+
+        print("**End Reading**")
+        time.sleep_ms(1000)
+        mfrc522.PICC_HaltA()
+        mfrc522.PCD_StopCrypto1()
 
 **Wie funktioniert es?**
 
 .. code-block:: python
 
-    from mfrc522 import SimpleMFRC522
+    from machine import Pin, SPI
+    from mfrc522 import MFRC522
 
-    reader = SimpleMFRC522(spi_id=0,sck=18,miso=16,mosi=19,cs=17,rst=9)
+    spi = SPI(0, baudrate=1000000, polarity=0, phase=0,
+              sck=Pin(18), mosi=Pin(19), miso=Pin(16))
+    mfrc522 = MFRC522(spi, Pin(17, Pin.OUT, value=1), Pin(9, Pin.OUT, value=1))
+    mfrc522.PCD_Init()
 
-Instanzierung der Klasse ``SimpleMFRC522()``.
-
-.. code-block:: python
-
-    id, text = reader.read()
-
-Diese Funktion dient dem Auslesen der Kartendaten. Bei erfolgreichem Auslesen werden ID und Text zurückgegeben.
+Initialisieren Sie den SPI-Bus und den MFRC522-Chip.
 
 .. code-block:: python
 
-    id, text = reader.write("text")
+    if not mfrc522.PICC_IsNewCardPresent():
+        continue
+    if not mfrc522.PICC_ReadCardSerial():
+        continue
 
-Diese Funktion dient dem Beschreiben der Karte. Drücken Sie die **Eingabetaste**, um den Vorgang abzuschließen.
-``text`` sind die auf die Karte zu schreibenden Informationen.
+Warten Sie mit ``PICC_IsNewCardPresent()`` (REQA) auf eine Karte und wählen Sie sie mit ``PICC_ReadCardSerial()`` (Antikollision) aus. Bei Erfolg wird die UID der Karte in ``mfrc522.uid`` gespeichert.
+
+.. code-block:: python
+
+    status = mfrc522.PCD_Authenticate(mfrc522.PICC_CMD_MF_AUTH_KEY_A, 4, key, mfrc522.uid)
+
+Authentifizieren Sie den Sektor mit dem Standardschlüssel A (``0xFFFFFFFFFFFF``), bevor Sie einen Block lesen oder schreiben.
+
+.. code-block:: python
+
+    status, data = mfrc522.MIFARE_Read(4)
+    status = mfrc522.MIFARE_Write(4, data)
+
+``MIFARE_Read()`` und ``MIFARE_Write()`` lesen bzw. schreiben einen 16-Byte-Block des authentifizierten Sektors. In dieser Lektion wird der Vorname in Block 4 und der Nachname in den Blöcken 1 und 2 gespeichert.

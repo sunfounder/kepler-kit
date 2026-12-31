@@ -103,11 +103,11 @@ Sie können die Bauteile auch einzeln über die unten stehenden Links erwerben.
 
 **Code**
 
-#. Öffnen Sie die Datei ``6.5_rfid_write.py`` im Verzeichnis ``kepler-kit-main/micropython`` und klicken Sie dann auf "Aktuelles Skript ausführen" oder drücken Sie einfach F5.
+#. Öffnen Sie die Datei ``7.8_rfid_write.py`` im Verzeichnis ``kepler-kit-main/micropython`` und klicken Sie dann auf "Aktuelles Skript ausführen" oder drücken Sie einfach F5.
 
    .. note::
 
-      Hier müssen Sie die Bibliotheken im ``mfrc522``-Ordner verwenden. Bitte überprüfen Sie, ob sie auf dem Pico hochgeladen wurden. Für ein detailliertes Tutorial siehe :ref:`add_libraries_py`.
+      Hier müssen Sie die Bibliothek ``mfrc522.py`` verwenden. Bitte überprüfen Sie, ob sie auf dem Pico hochgeladen wurde. Für ein detailliertes Tutorial siehe :ref:`add_libraries_py`.
 
 #. Nach dem Ausführen geben Sie ``EEFGGFEDCCDEEDD EEFGGFEDCCDEDCC`` im Shell ein und halten Sie die Karte (oder den Schlüssel) nah an das MFRC522-Modul, um eine Partitur von "Ode an die Freude" zu speichern.
 
